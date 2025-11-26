@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8"/>
+  <title>India E-Mandate Test</title>
+  <script src="https://js.stripe.com/v3/"></script>
+</head>
+
+<body>
+  <h2>Test India E-Mandate Setup</h2>
+
+  <form id="payment-form">
+    <div id="payment-element"></div>
+    <button id="submit">Setup Mandate</button>
+  </form>
+
+  <script>
+    const stripe = Stripe("pk_test_SOME_TEST_KEY");
+
+    async function initialize() {
+      // fetch SetupIntent client secret from our backend
+      const response = await fetch("/create-setup-intent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" }
+      });
+
+      const { clientSecret } = await response.json();
+
+      // build Elements with the SetupIntent
+      const elements = stripe.elements({ clientSecret });
+      const paymentElement = elements.create("payment");
+      paymentElement.mount("#payment-element");
+
+      // form submission
+      document.getElementById("payment-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        console.log("Submitting payment method");
+
+        // 1. Tell Elements that the form is submitting
+        const { error: submitError } = await elements.submit();
+        if (submitError) {
+          // Handle validation errors
+          alert(submitError.message);
+          return;
+        }
+
+        console.log("Submitted payment method");
+
+        // 2. Now confirm the SetupIntent
+        const { setupIntent, error } = await stripe.confirmSetup({
+          elements,
+          clientSecret,
+          redirect: 'if_required',
+        });
+
+        console.log("SetupIntent", setupIntent);
+
+        if (error) {
+          alert(error.message);
+          return;
+        }
+
+        // Update customer's default payment method via backend
+        const updateResponse = await fetch("/update-customer-payment-method", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            paymentMethodId: setupIntent.payment_method
+          })
+        });
+
+        const updateResult = await updateResponse.json();
+        
+        if (updateResult.error) {
+          alert(updateResult.error.message);
+          return;
+        }
+
+        console.log("Mandate created and customer updated!", updateResult);
+        alert("Success! Mandate created and set as default payment method.");
+      });
+    }
+
+    initialize();
+  </script>
+
+</body>
+</html>
